@@ -1,4 +1,4 @@
-# -JS8Core-rust
+# JS8Core-rust
 Port of JS8Core to Rust, use with CAUTION!
 
 A pure-Rust implementation of the **JS8** weak-signal amateur radio digital mode protocol, DSP modem, multi-pass LDPC/OSD decoder, and real-time transceiver engine.
