@@ -203,6 +203,9 @@ a JS8Call-compatible JSON-over-UDP API.
 
 ### Build
 
+Built with cargo 1.100.1 (3acc79c0c 2026-11-05)
+
+
 ```bash
 cargo build --release
 # Binary output: target/release/js8cli
