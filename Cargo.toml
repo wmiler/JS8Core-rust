@@ -2,6 +2,12 @@
 name = "js8core"
 version = "0.1.0" # Or match include/js8core/version.hpp
 edition = "2024"
+description = "Pure-Rust JS8 weak-signal amateur radio protocol, GFSK modulator, LDPC/OSD-4 decoder, and transceiver engine"
+license = "LICENSE"
+readme = "README.md"
+keywords = ["js8", "js8call", "amateur-radio", "ham-radio", "dsp"]
+exclude = ["*.raw", "*.wav"]
+repository = "https://github.com/wmiler/JS8Core-rust"
 
 [[bin]]
 name = "js8cli"
