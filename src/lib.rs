@@ -75,17 +75,17 @@ pub mod decoder_state;
 pub mod traits;
 pub mod types;
 
-/// JS8 protocol constants, Costas sync arrays, submode definitions, and Varicode framing.
-pub mod protocol;
-/// Receive DSP decimation and fractional sample-rate conversion.
-pub mod dsp;
-/// Transmit continuous-phase 8-FSK GFSK modulator and sample-rate conversion.
-pub mod tx;
 /// Multi-pass weak-signal demodulator, symbol tracking, soft-demapper, and `(174, 87)` LDPC/OSD-4 decoder.
 pub mod decoder;
+/// Receive DSP decimation and fractional sample-rate conversion.
+pub mod dsp;
 /// JS8 Modem engine
 pub mod engine;
 pub mod events;
+/// JS8 protocol constants, Costas sync arrays, submode definitions, and Varicode framing.
+pub mod protocol;
+/// Transmit continuous-phase 8-FSK GFSK modulator and sample-rate conversion.
+pub mod tx;
 
 #[cfg(test)]
 mod tests {

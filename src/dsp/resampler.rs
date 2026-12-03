@@ -156,7 +156,6 @@ impl Resampler {
         self.frac_next_input = 0;
     }
 
-
     /// Configures input and output sample rates in Hz (typically `12_000` -> `48_000`).
     pub fn configure(&mut self, input_rate: i32, output_rate: i32) {
         self.reset();

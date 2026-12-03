@@ -7,7 +7,6 @@
 /// Callback invoked by [`AudioInput`] whenever a new buffer of captured audio is available.
 /// Callback invoked by [`AudioOutput`] to fill `buffer` with outgoing TX audio; returns frames written.
 /// Callback invoked by [`AudioInput`] or [`AudioOutput`] when a stream or device error occurs.
-
 use crate::types::{AudioFormat, SteadyTimePoint};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

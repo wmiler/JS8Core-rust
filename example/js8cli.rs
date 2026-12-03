@@ -24,7 +24,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{SampleFormat, SampleRate, Stream, StreamConfig};
+use cpal::{SampleFormat, SampleRate, StreamConfig};
 
 use js8core::decoder::legacy_decoder::legacy_encode;
 use js8core::engine::clock_math::{phase_ms, unix_ms};
@@ -318,22 +318,18 @@ fn select_cpal_output(selector: &str) -> Option<cpal::Device> {
     })
 }
 
-/// Wrapper allowing `cpal::Stream` (which holds `PhantomData<*mut ()>` on ALSA/JACK)
-/// to satisfy `Send` when owned exclusively behind `&mut self` in `AudioInput`/`AudioOutput`.
-#[allow(dead_code)]
-struct SendStream(Stream);
-unsafe impl Send for SendStream {}
-
 struct CpalAudioInput {
     device_selector: String,
-    stream: Option<SendStream>,
+    stop_tx: Option<Sender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
 }
 
 impl CpalAudioInput {
     fn new(device_selector: String) -> Self {
         Self {
             device_selector,
-            stream: None,
+            stop_tx: None,
+            worker: None,
         }
     }
 }
@@ -346,158 +342,192 @@ impl AudioInput for CpalAudioInput {
         on_error: AudioErrorHandler,
     ) -> bool {
         self.stop();
+        let _ = params;
+        let selector = self.device_selector.clone();
         let err_cb = Arc::new(Mutex::new(on_error));
-        let Some(device) = select_cpal_input(&self.device_selector) else {
-            err_cb.lock().unwrap()(&format!(
-                "Audio input device {:?} not found",
-                self.device_selector
-            ));
-            return false;
-        };
+        let err_worker = Arc::clone(&err_cb);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
-        let Ok(default_cfg) = device.default_input_config() else {
-            err_cb.lock().unwrap()("Failed to query default input config");
-            return false;
-        };
+        let handle = thread::spawn(move || {
+            let Some(device) = select_cpal_input(&selector) else {
+                let _ = ready_tx.send(Err(format!("Audio input device {selector:?} not found")));
+                return;
+            };
 
-        let target_rate = if let Ok(mut ranges) = device.supported_input_configs() {
-            if ranges.any(|r| {
-                r.min_sample_rate().0 <= JS8_RX_SAMPLE_RATE
-                    && r.max_sample_rate().0 >= JS8_RX_SAMPLE_RATE
-            }) {
-                SampleRate(JS8_RX_SAMPLE_RATE)
+            let Ok(default_cfg) = device.default_input_config() else {
+                let _ = ready_tx.send(Err("Failed to query default input config".to_string()));
+                return;
+            };
+
+            let target_rate = if let Ok(mut ranges) = device.supported_input_configs() {
+                if ranges.any(|r| {
+                    r.min_sample_rate().0 <= JS8_RX_SAMPLE_RATE
+                        && r.max_sample_rate().0 >= JS8_RX_SAMPLE_RATE
+                }) {
+                    SampleRate(JS8_RX_SAMPLE_RATE)
+                } else {
+                    default_cfg.sample_rate()
+                }
             } else {
                 default_cfg.sample_rate()
-            }
-        } else {
-            default_cfg.sample_rate()
-        };
+            };
 
-        let channels = default_cfg.channels();
-        let sample_format = default_cfg.sample_format();
-        let config = StreamConfig {
-            channels,
-            sample_rate: target_rate,
-            buffer_size: cpal::BufferSize::Default,
-        };
+            let channels = default_cfg.channels();
+            let sample_format = default_cfg.sample_format();
+            let config = StreamConfig {
+                channels,
+                sample_rate: target_rate,
+                buffer_size: cpal::BufferSize::Default,
+            };
 
-        let engine_format = AudioFormat {
-            sample_rate: target_rate.0 as i32,
-            channels: 1,
-            sample_type: SampleType::Int16,
-        };
-        let _ = params;
+            let engine_format = AudioFormat {
+                sample_rate: target_rate.0 as i32,
+                channels: 1,
+                sample_type: SampleType::Int16,
+            };
 
-        let handler = Arc::new(Mutex::new(on_frames));
-        let err_stream = Arc::clone(&err_cb);
-        let err_callback = move |err: cpal::StreamError| {
-            err_stream.lock().unwrap()(&format!("cpal input error: {err}"));
-        };
+            let handler = Arc::new(Mutex::new(on_frames));
+            let err_stream = Arc::clone(&err_worker);
+            let err_callback = move |err: cpal::StreamError| {
+                err_stream.lock().unwrap()(&format!("cpal input error: {err}"));
+            };
 
-        let ch_usize = channels.max(1) as usize;
-        let stream_res = match sample_format {
-            SampleFormat::I16 => {
-                let h = Arc::clone(&handler);
-                device.build_input_stream(
-                    &config,
-                    move |data: &[i16], _| {
-                        let frames = data.len() / ch_usize;
-                        let mut bytes = Vec::with_capacity(frames * 2);
-                        for frame in data.chunks_exact(ch_usize) {
-                            bytes.extend_from_slice(&frame[0].to_ne_bytes());
-                        }
-                        let buf = AudioInputBuffer {
-                            data: &bytes,
-                            format: engine_format,
-                            captured_at: Some(Instant::now()),
-                        };
-                        h.lock().unwrap()(&buf);
-                    },
-                    err_callback,
-                    None,
-                )
-            }
-            SampleFormat::F32 => {
-                let h = Arc::clone(&handler);
-                device.build_input_stream(
-                    &config,
-                    move |data: &[f32], _| {
-                        let frames = data.len() / ch_usize;
-                        let mut bytes = Vec::with_capacity(frames * 2);
-                        for frame in data.chunks_exact(ch_usize) {
-                            let s = (frame[0] * 32_767.0).round().clamp(-32_768.0, 32_767.0) as i16;
-                            bytes.extend_from_slice(&s.to_ne_bytes());
-                        }
-                        let buf = AudioInputBuffer {
-                            data: &bytes,
-                            format: engine_format,
-                            captured_at: Some(Instant::now()),
-                        };
-                        h.lock().unwrap()(&buf);
-                    },
-                    err_callback,
-                    None,
-                )
-            }
-            SampleFormat::U16 => {
-                let h = Arc::clone(&handler);
-                device.build_input_stream(
-                    &config,
-                    move |data: &[u16], _| {
-                        let frames = data.len() / ch_usize;
-                        let mut bytes = Vec::with_capacity(frames * 2);
-                        for frame in data.chunks_exact(ch_usize) {
-                            let s = (i32::from(frame[0]) - 32_768) as i16;
-                            bytes.extend_from_slice(&s.to_ne_bytes());
-                        }
-                        let buf = AudioInputBuffer {
-                            data: &bytes,
-                            format: engine_format,
-                            captured_at: Some(Instant::now()),
-                        };
-                        h.lock().unwrap()(&buf);
-                    },
-                    err_callback,
-                    None,
-                )
-            }
-            other => {
-                err_cb.lock().unwrap()(&format!("Unsupported cpal input format: {other:?}"));
-                return false;
-            }
-        };
-
-        match stream_res {
-            Ok(s) => {
-                if let Err(e) = s.play() {
-                    err_cb.lock().unwrap()(&format!("Failed to start cpal input stream: {e}"));
-                    return false;
+            let ch_usize = channels.max(1) as usize;
+            let stream_res = match sample_format {
+                SampleFormat::I16 => {
+                    let h = Arc::clone(&handler);
+                    device.build_input_stream(
+                        &config,
+                        move |data: &[i16], _| {
+                            let frames = data.len() / ch_usize;
+                            let mut bytes = Vec::with_capacity(frames * 2);
+                            for frame in data.chunks_exact(ch_usize) {
+                                bytes.extend_from_slice(&frame[0].to_ne_bytes());
+                            }
+                            let buf = AudioInputBuffer {
+                                data: &bytes,
+                                format: engine_format,
+                                captured_at: Some(Instant::now()),
+                            };
+                            h.lock().unwrap()(&buf);
+                        },
+                        err_callback,
+                        None,
+                    )
                 }
-                self.stream = Some(SendStream(s));
+                SampleFormat::F32 => {
+                    let h = Arc::clone(&handler);
+                    device.build_input_stream(
+                        &config,
+                        move |data: &[f32], _| {
+                            let frames = data.len() / ch_usize;
+                            let mut bytes = Vec::with_capacity(frames * 2);
+                            for frame in data.chunks_exact(ch_usize) {
+                                let s =
+                                    (frame[0] * 32_767.0).round().clamp(-32_768.0, 32_767.0) as i16;
+                                bytes.extend_from_slice(&s.to_ne_bytes());
+                            }
+                            let buf = AudioInputBuffer {
+                                data: &bytes,
+                                format: engine_format,
+                                captured_at: Some(Instant::now()),
+                            };
+                            h.lock().unwrap()(&buf);
+                        },
+                        err_callback,
+                        None,
+                    )
+                }
+                SampleFormat::U16 => {
+                    let h = Arc::clone(&handler);
+                    device.build_input_stream(
+                        &config,
+                        move |data: &[u16], _| {
+                            let frames = data.len() / ch_usize;
+                            let mut bytes = Vec::with_capacity(frames * 2);
+                            for frame in data.chunks_exact(ch_usize) {
+                                let s = (i32::from(frame[0]) - 32_768) as i16;
+                                bytes.extend_from_slice(&s.to_ne_bytes());
+                            }
+                            let buf = AudioInputBuffer {
+                                data: &bytes,
+                                format: engine_format,
+                                captured_at: Some(Instant::now()),
+                            };
+                            h.lock().unwrap()(&buf);
+                        },
+                        err_callback,
+                        None,
+                    )
+                }
+                other => {
+                    let _ = ready_tx.send(Err(format!("Unsupported cpal input format: {other:?}")));
+                    return;
+                }
+            };
+
+            let stream = match stream_res {
+                Ok(s) => {
+                    if let Err(e) = s.play() {
+                        let _ =
+                            ready_tx.send(Err(format!("Failed to start cpal input stream: {e}")));
+                        return;
+                    }
+                    s
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("Failed to build cpal input stream: {e}")));
+                    return;
+                }
+            };
+
+            let _ = ready_tx.send(Ok(()));
+            let _ = stop_rx.recv();
+            drop(stream);
+        });
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => {
+                self.stop_tx = Some(stop_tx);
+                self.worker = Some(handle);
                 true
             }
-            Err(e) => {
-                err_cb.lock().unwrap()(&format!("Failed to build cpal input stream: {e}"));
+            Ok(Err(msg)) => {
+                err_cb.lock().unwrap()(&msg);
+                let _ = handle.join();
+                false
+            }
+            Err(_) => {
+                err_cb.lock().unwrap()("Audio input worker terminated unexpectedly");
+                let _ = handle.join();
                 false
             }
         }
     }
 
     fn stop(&mut self) {
-        self.stream.take();
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(h) = self.worker.take() {
+            let _ = h.join();
+        }
     }
 }
 
 struct CpalAudioOutput {
     device_selector: String,
-    stream: Option<SendStream>,
+    stop_tx: Option<Sender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
 }
 
 impl CpalAudioOutput {
     fn new(device_selector: String) -> Self {
         Self {
             device_selector,
-            stream: None,
+            stop_tx: None,
+            worker: None,
         }
     }
 }
@@ -510,119 +540,153 @@ impl AudioOutput for CpalAudioOutput {
         on_error: AudioErrorHandler,
     ) -> bool {
         self.stop();
-        let err_cb = Arc::new(Mutex::new(on_error));
-        let Some(device) = select_cpal_output(&self.device_selector) else {
-            err_cb.lock().unwrap()(&format!(
-                "Audio output device {:?} not found",
-                self.device_selector
-            ));
-            return false;
-        };
-
-        let Ok(default_cfg) = device.default_output_config() else {
-            err_cb.lock().unwrap()("Failed to query default output config");
-            return false;
-        };
-
-        let sample_rate = default_cfg.sample_rate();
-        let channels = default_cfg.channels();
-        let sample_format = default_cfg.sample_format();
-        let config = StreamConfig {
-            channels,
-            sample_rate,
-            buffer_size: cpal::BufferSize::Default,
-        };
-
-        let engine_format = AudioFormat {
-            sample_rate: sample_rate.0 as i32,
-            channels: 1,
-            sample_type: SampleType::Int16,
-        };
         let _ = params;
+        let selector = self.device_selector.clone();
+        let err_cb = Arc::new(Mutex::new(on_error));
+        let err_worker = Arc::clone(&err_cb);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
-        let fill_cb = Arc::new(Mutex::new(fill));
-        let err_stream = Arc::clone(&err_cb);
-        let err_callback = move |err: cpal::StreamError| {
-            err_stream.lock().unwrap()(&format!("cpal output error: {err}"));
-        };
+        let handle = thread::spawn(move || {
+            let Some(device) = select_cpal_output(&selector) else {
+                let _ = ready_tx.send(Err(format!("Audio output device {selector:?} not found")));
+                return;
+            };
 
-        let ch_usize = channels.max(1) as usize;
-        let stream_res = match sample_format {
-            SampleFormat::F32 => {
-                let f = Arc::clone(&fill_cb);
-                device.build_output_stream(
-                    &config,
-                    move |out: &mut [f32], _| {
-                        let frames = out.len() / ch_usize;
-                        let mut raw = vec![0u8; frames * 2];
-                        let mut buf = AudioOutputBuffer {
-                            data: &mut raw,
-                            format: engine_format,
-                            playback_at: Some(Instant::now()),
-                        };
-                        let written = f.lock().unwrap()(&mut buf);
-                        for (i, frame) in out.chunks_exact_mut(ch_usize).enumerate() {
-                            let val = if i < written {
-                                let s = i16::from_ne_bytes([raw[i * 2], raw[i * 2 + 1]]);
-                                f32::from(s) / 32_768.0
-                            } else {
-                                0.0
+            let Ok(default_cfg) = device.default_output_config() else {
+                let _ = ready_tx.send(Err("Failed to query default output config".to_string()));
+                return;
+            };
+
+            let sample_rate = default_cfg.sample_rate();
+            let channels = default_cfg.channels();
+            let sample_format = default_cfg.sample_format();
+            let config = StreamConfig {
+                channels,
+                sample_rate,
+                buffer_size: cpal::BufferSize::Default,
+            };
+
+            let engine_format = AudioFormat {
+                sample_rate: sample_rate.0 as i32,
+                channels: 1,
+                sample_type: SampleType::Int16,
+            };
+
+            let fill_cb = Arc::new(Mutex::new(fill));
+            let err_stream = Arc::clone(&err_worker);
+            let err_callback = move |err: cpal::StreamError| {
+                err_stream.lock().unwrap()(&format!("cpal output error: {err}"));
+            };
+
+            let ch_usize = channels.max(1) as usize;
+            let stream_res = match sample_format {
+                SampleFormat::F32 => {
+                    let f = Arc::clone(&fill_cb);
+                    device.build_output_stream(
+                        &config,
+                        move |out: &mut [f32], _| {
+                            let frames = out.len() / ch_usize;
+                            let mut raw = vec![0u8; frames * 2];
+                            let mut buf = AudioOutputBuffer {
+                                data: &mut raw,
+                                format: engine_format,
+                                playback_at: Some(Instant::now()),
                             };
-                            frame.fill(val);
-                        }
-                    },
-                    err_callback,
-                    None,
-                )
-            }
-            SampleFormat::I16 => {
-                let f = Arc::clone(&fill_cb);
-                device.build_output_stream(
-                    &config,
-                    move |out: &mut [i16], _| {
-                        let frames = out.len() / ch_usize;
-                        let mut raw = vec![0u8; frames * 2];
-                        let mut buf = AudioOutputBuffer {
-                            data: &mut raw,
-                            format: engine_format,
-                            playback_at: Some(Instant::now()),
-                        };
-                        let written = f.lock().unwrap()(&mut buf);
-                        for (i, frame) in out.chunks_exact_mut(ch_usize).enumerate() {
-                            let val = if i < written {
-                                i16::from_ne_bytes([raw[i * 2], raw[i * 2 + 1]])
-                            } else {
-                                0
-                            };
-                            frame.fill(val);
-                        }
-                    },
-                    err_callback,
-                    None,
-                )
-            }
-            other => {
-                err_cb.lock().unwrap()(&format!("Unsupported cpal output format: {other:?}"));
-                return false;
-            }
-        };
-        match stream_res {
-            Ok(s) => {
-                if let Err(e) = s.play() {
-                    err_cb.lock().unwrap()(&format!("Failed to start cpal output stream: {e}"));
-                    return false;
+                            let written = f.lock().unwrap()(&mut buf);
+                            for (i, frame) in out.chunks_exact_mut(ch_usize).enumerate() {
+                                let val = if i < written {
+                                    let s = i16::from_ne_bytes([raw[i * 2], raw[i * 2 + 1]]);
+                                    f32::from(s) / 32_768.0
+                                } else {
+                                    0.0
+                                };
+                                frame.fill(val);
+                            }
+                        },
+                        err_callback,
+                        None,
+                    )
                 }
-                self.stream = Some(SendStream(s));
+                SampleFormat::I16 => {
+                    let f = Arc::clone(&fill_cb);
+                    device.build_output_stream(
+                        &config,
+                        move |out: &mut [i16], _| {
+                            let frames = out.len() / ch_usize;
+                            let mut raw = vec![0u8; frames * 2];
+                            let mut buf = AudioOutputBuffer {
+                                data: &mut raw,
+                                format: engine_format,
+                                playback_at: Some(Instant::now()),
+                            };
+                            let written = f.lock().unwrap()(&mut buf);
+                            for (i, frame) in out.chunks_exact_mut(ch_usize).enumerate() {
+                                let val = if i < written {
+                                    i16::from_ne_bytes([raw[i * 2], raw[i * 2 + 1]])
+                                } else {
+                                    0
+                                };
+                                frame.fill(val);
+                            }
+                        },
+                        err_callback,
+                        None,
+                    )
+                }
+                other => {
+                    let _ =
+                        ready_tx.send(Err(format!("Unsupported cpal output format: {other:?}")));
+                    return;
+                }
+            };
+
+            let stream = match stream_res {
+                Ok(s) => {
+                    if let Err(e) = s.play() {
+                        let _ =
+                            ready_tx.send(Err(format!("Failed to start cpal output stream: {e}")));
+                        return;
+                    }
+                    s
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("Failed to build cpal output stream: {e}")));
+                    return;
+                }
+            };
+
+            let _ = ready_tx.send(Ok(()));
+            let _ = stop_rx.recv();
+            drop(stream);
+        });
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => {
+                self.stop_tx = Some(stop_tx);
+                self.worker = Some(handle);
                 true
             }
-            Err(e) => {
-                err_cb.lock().unwrap()(&format!("Failed to build cpal output stream: {e}"));
+            Ok(Err(msg)) => {
+                err_cb.lock().unwrap()(&msg);
+                let _ = handle.join();
+                false
+            }
+            Err(_) => {
+                err_cb.lock().unwrap()("Audio output worker terminated unexpectedly");
+                let _ = handle.join();
                 false
             }
         }
     }
+
     fn stop(&mut self) {
-        self.stream.take();
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(h) = self.worker.take() {
+            let _ = h.join();
+        }
     }
 }
 enum RigWorkerMsg {

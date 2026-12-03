@@ -3,7 +3,6 @@
 
 /// Callback invoked by [`RigControl`] whenever radio frequency, mode, online status, or PTT changes.
 /// Callback invoked by [`RigControl`] when a CAT communication or serial/network error occurs.
-
 use crate::types::RigState;
 
 pub type RigStateHandler = Box<dyn FnMut(&RigState) + Send>;

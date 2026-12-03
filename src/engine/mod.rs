@@ -524,16 +524,16 @@ struct Js8EngineImpl {
     logger: Option<Arc<dyn Logger>>,
     _udp: Option<Mutex<Box<dyn UdpChannel>>>,
     capture: Mutex<CaptureData>,
-    total_frames: AtomicI64,
+    total_frames: Arc<AtomicI64>,
     time_drift_ms: AtomicI64,
     active_submodes: AtomicI32,
     realign_requested: AtomicBool,
-    running: AtomicBool,
+    running: Arc<AtomicBool>,
     awaiting_first_buffer: AtomicBool,
-    capture_epoch: AtomicU64,
+    capture_epoch: Arc<AtomicU64>,
     lifecycle: Mutex<LifecycleData>,
     lifecycle_cv: Condvar,
-    session_generation: AtomicU64,
+    session_generation: Arc<AtomicU64>,
     tx_lifecycle_lock: Mutex<()>,
     tx_output_stopping: AtomicBool,
     tx_shutdown: Mutex<TxShutdownState>,
@@ -553,7 +553,7 @@ struct Js8EngineImpl {
     rig_sequence: AtomicU32,
     decode_state: Mutex<DecodeQueueState>,
     decode_cv: Condvar,
-    decode_pressure: AtomicBool,
+    decode_pressure: Arc<AtomicBool>,
     spectrum_state: Mutex<SpectrumWorkerState>,
     spectrum_cv: Condvar,
     sync_stats: AtomicBool,
@@ -618,20 +618,20 @@ impl Js8EngineImpl {
                 rx_input: Vec::new(),
                 last_spectrum_time: None,
             }),
-            total_frames: AtomicI64::new(0),
+            total_frames: Arc::new(AtomicI64::new(0)),
             time_drift_ms: AtomicI64::new(0),
             active_submodes: AtomicI32::new(config.submodes),
             realign_requested: AtomicBool::new(false),
-            running: AtomicBool::new(false),
+            running: Arc::new(AtomicBool::new(false)),
             awaiting_first_buffer: AtomicBool::new(true),
-            capture_epoch: AtomicU64::new(0),
+            capture_epoch: Arc::new(AtomicU64::new(0)),
             lifecycle: Mutex::new(LifecycleData {
                 state: LifecycleState::Stopped,
                 owner: None,
                 cancel_start: false,
             }),
             lifecycle_cv: Condvar::new(),
-            session_generation: AtomicU64::new(0),
+            session_generation: Arc::new(AtomicU64::new(0)),
             tx_lifecycle_lock: Mutex::new(()),
             tx_output_stopping: AtomicBool::new(false),
             tx_shutdown: Mutex::new(TxShutdownState {
@@ -670,7 +670,7 @@ impl Js8EngineImpl {
                 stop: false,
             }),
             decode_cv: Condvar::new(),
-            decode_pressure: AtomicBool::new(false),
+            decode_pressure: Arc::new(AtomicBool::new(false)),
             spectrum_state: Mutex::new(SpectrumWorkerState {
                 queue: VecDeque::new(),
                 stop: false,
@@ -1715,15 +1715,11 @@ tx.queue.len()
 
             let control = DecodeControl {
                 cancel_requested: Some(Arc::new({
-                    let running = &self.running as *const AtomicBool as usize;
-                    let sess_gen = &self.session_generation as *const AtomicU64 as usize;
-                    let cap_epoch = &self.capture_epoch as *const AtomicU64 as usize;
-                    let tot_frames = &self.total_frames as *const AtomicI64 as usize;
-                    move || unsafe {
-                        let r = &*(running as *const AtomicBool);
-                        let sg = &*(sess_gen as *const AtomicU64);
-                        let ce = &*(cap_epoch as *const AtomicU64);
-                        let tf = &*(tot_frames as *const AtomicI64);
+                    let r = Arc::clone(&self.running);
+                    let sg = Arc::clone(&self.session_generation);
+                    let ce = Arc::clone(&self.capture_epoch);
+                    let tf = Arc::clone(&self.total_frames);
+                    move || {
                         !r.load(Ordering::Acquire)
                             || req_session != sg.load(Ordering::Acquire)
                             || req_epoch != ce.load(Ordering::Acquire)
@@ -1731,17 +1727,12 @@ tx.queue.len()
                     }
                 })),
                 optional_allowed: Some(Arc::new({
-                    let running = &self.running as *const AtomicBool as usize;
-                    let sess_gen = &self.session_generation as *const AtomicU64 as usize;
-                    let cap_epoch = &self.capture_epoch as *const AtomicU64 as usize;
-                    let tot_frames = &self.total_frames as *const AtomicI64 as usize;
-                    let pressure = &self.decode_pressure as *const AtomicBool as usize;
-                    move || unsafe {
-                        let r = &*(running as *const AtomicBool);
-                        let sg = &*(sess_gen as *const AtomicU64);
-                        let ce = &*(cap_epoch as *const AtomicU64);
-                        let tf = &*(tot_frames as *const AtomicI64);
-                        let pr = &*(pressure as *const AtomicBool);
+                    let r = Arc::clone(&self.running);
+                    let sg = Arc::clone(&self.session_generation);
+                    let ce = Arc::clone(&self.capture_epoch);
+                    let tf = Arc::clone(&self.total_frames);
+                    let pr = Arc::clone(&self.decode_pressure);
+                    move || {
                         let is_curr = r.load(Ordering::Acquire)
                             && req_session == sg.load(Ordering::Acquire)
                             && req_epoch == ce.load(Ordering::Acquire)
