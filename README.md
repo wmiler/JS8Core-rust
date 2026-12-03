@@ -337,7 +337,7 @@ cargo build --release && cargo bench
 | **Slow** | 30 s | 3.23 ms | 51.52 ms | 71.06 ms | **422.2x** |
 | **Ultra** | 4 s | 0.37 ms | 22.22 ms | 15.22 ms | **262.7x** |
 
-=== js8cli End-to-End Binary Benchmark (/home/wmiler/repos/rust/target/release/js8cli) ===
+=== js8cli End-to-End Binary Benchmark ===
 | Submode  | Period | CLI TX Wall | CLI RX Wall | Realtime X |
 | :--- | :---: | :---: | :---: | :---: |
 | **Normal**   |    15s |    116.45ms |    424.09ms |      **35.4x** |
