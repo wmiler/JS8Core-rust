@@ -1,4 +1,5 @@
 //! Port of: `src/engine/clock_math.hpp`
+//! UTC epoch timestamp, submode cycle phase, and clock-drift calculation helpers.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -9,6 +10,7 @@ pub const fn positive_mod(value: i64, period: i64) -> i64 {
     value.rem_euclid(period)
 }
 
+/// Converts a [`std::time::SystemTime`] into signed milliseconds since the Unix epoch.
 #[inline]
 pub fn unix_ms(instant: SystemTime) -> i64 {
     match instant.duration_since(UNIX_EPOCH) {
@@ -17,6 +19,7 @@ pub fn unix_ms(instant: SystemTime) -> i64 {
     }
 }
 
+/// Returns [`std::time::SystemTime::now`] shifted by `drift_ms` milliseconds.
 #[inline]
 pub fn corrected_time(correction_ms: i64) -> SystemTime {
     let now = SystemTime::now();
@@ -27,11 +30,13 @@ pub fn corrected_time(correction_ms: i64) -> SystemTime {
     }
 }
 
+/// Computes the positive phase offset in milliseconds within a repeating period of `period_ms`.
 #[inline]
 pub const fn phase_ms(epoch_ms: i64, cycle_ms: i64) -> i64 {
     positive_mod(epoch_ms, cycle_ms)
 }
 
+/// Converts a cycle phase offset in milliseconds into a sample index at `sample_rate_hz`.
 #[inline]
 pub const fn sample_at_phase(phase: i64, sample_rate: i32) -> i32 {
     (phase * (sample_rate as i64) / 1000) as i32

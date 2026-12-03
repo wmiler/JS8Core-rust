@@ -1,4 +1,5 @@
 //! Port of: `include/js8core/tx/modulator.hpp` + `src/tx/modulator.cpp`
+//! Continuous-phase 8-FSK GFSK modulator (`BT = 2.0`) with UTC cycle alignment and VOX lead-in tone support.
 
 use std::f64::consts::TAU;
 use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
@@ -29,16 +30,24 @@ impl State {
     }
 }
 
-/// Configuration parameters for `Modulator::start`.
+/// Waveform timing, carrier offset, and cycle-alignment parameters passed to [`Modulator::start`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModulatorConfig {
+    /// Number of 12 kHz baseband samples per JS8 symbol (for example, `1920` for Normal or `600` for Turbo).
     pub symbol_samples: i32,
+    /// Guard interval after the UTC cycle boundary before tone modulation begins, in milliseconds.
     pub start_delay_ms: i32,
+    /// Total UTC transmission period for the target submode, in milliseconds.
     pub period_ms: i32,
+    /// Audio carrier offset frequency within the transceiver passband, in Hz.
     pub audio_frequency_hz: f64,
+    /// Additional user-configured transmit start delay in seconds.
     pub tx_delay_s: f64,
+    /// When `true`, emits a continuous unmodulated carrier at `audio_frequency_hz` for antenna/ATU tuning.
     pub tuning: bool,
+    /// Duration of the pre-frame VOX wake-up tone in milliseconds (`0` disables VOX lead-in).
     pub vox_lead_ms: i32,
+    /// Optional Unix epoch timestamp in milliseconds of the audio buffer start (`None` starts immediately).
     pub playback_epoch_ms: Option<i64>,
 }
 
@@ -70,6 +79,7 @@ const fn slot_phase_ms(unix_ms: i64, period_ms: i64) -> i64 {
     unix_ms.rem_euclid(period_ms)
 }
 
+/// Stateful continuous-phase 8-FSK GFSK baseband waveform synthesizer operating at `12_000` Hz.
 pub struct Modulator {
     tones: [i32; JS8_NUM_SYMBOLS],
     state: AtomicU8,
@@ -97,6 +107,7 @@ impl Default for Modulator {
 }
 
 impl Modulator {
+    /// Creates an idle [`Modulator`] ready to synthesize JS8 frames or tune carriers.
     pub const fn new() -> Self {
         Self {
             tones: [0; JS8_NUM_SYMBOLS],
@@ -119,6 +130,7 @@ impl Modulator {
         }
     }
 
+    /// Updates the station clock offset in milliseconds used when aligning to UTC cycle boundaries.
     pub fn set_clock_offset_ms(&self, correction_ms: i64) {
         self.clock_offset_ms.store(correction_ms, Ordering::Relaxed);
     }
@@ -127,14 +139,17 @@ impl Modulator {
         State::from_u8(self.state.load(Ordering::SeqCst))
     }
 
+    /// Returns `true` when the modulator has finished its frame (or has not been started).
     pub fn is_idle(&self) -> bool {
         self.state() == State::Idle
     }
 
+    /// Returns `true` when the modulator has passed its cycle start delay and is actively generating RF audio.
     pub fn is_active(&self) -> bool {
         self.state() == State::Active
     }
 
+    /// Loads a 79-symbol tone array and begins synthesizing samples according to `config`.
     pub fn start(&mut self, tones: &[i32; JS8_NUM_SYMBOLS], cfg: ModulatorConfig) {
         if cfg.symbol_samples <= 0 || cfg.period_ms <= 0 {
             self.stop();
@@ -187,6 +202,7 @@ impl Modulator {
         self.state.store(next_state as u8, Ordering::SeqCst);
     }
 
+    /// Immediately halts modulation and resets the modulator to the idle state.
     pub fn stop(&mut self) {
         self.state.store(State::Idle as u8, Ordering::SeqCst);
         self.silent_frames.store(0, Ordering::SeqCst);
@@ -194,6 +210,7 @@ impl Modulator {
         self.phi = 0.0;
     }
 
+    /// Advances the phase accumulator by one `12_000` Hz sample and returns the normalized `f32` amplitude.
     pub fn next_sample(&mut self) -> f32 {
         let state = self.state();
         if state == State::Idle {
@@ -275,6 +292,7 @@ impl Modulator {
         sample
     }
 
+    /// Returns milliseconds remaining until active tone modulation begins, or `0` once active.
     pub fn milliseconds_until_active(&self) -> i32 {
         match self.state() {
             State::Idle => -1,

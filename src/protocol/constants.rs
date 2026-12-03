@@ -1,10 +1,13 @@
 //! Port of: `include/js8core/protocol/constants.hpp` + `src/protocol/constants.cpp`
+//! Core JS8 waveform, symbol, and forward-error-correction constants.
 
 // Sample rate and symbol constants (mirrors legacy commons.h defines).
 pub const JS8_NSPS: usize = 6192;
 pub const JS8_NS_MAX: usize = 6827;
 pub const JS8_NT_MAX: usize = 60;
+/// Internal baseband RX/TX processing sample rate in Hz (`12_000` Hz).
 pub const JS8_RX_SAMPLE_RATE: u32 = 12000;
+/// Total number of 8-FSK symbols per JS8 transmission frame (`79` symbols: 3x7 Costas + 58 data).
 pub const JS8_NUM_SYMBOLS: usize = 79;
 
 // Submode-specific parameters.

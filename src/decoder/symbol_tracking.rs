@@ -1,4 +1,5 @@
 //! Port of: `src/decoder/symbol_tracking.hpp` + `src/decoder/symbol_tracking.cpp`
+//! Fine symbol timing, carrier frequency offset, and quadratic phase-drift tracking across 79-symbol frames.
 
 use std::f64::consts::{PI, TAU};
 

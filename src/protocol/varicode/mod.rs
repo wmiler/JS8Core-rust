@@ -1,4 +1,5 @@
 //! Port of: `include/js8core/protocol/varicode.hpp` + `varicode_internal.hpp` + `varicode_support.cpp`
+//! JS8 Varicode character encoding, CRC-12 checksums, callsign/grid packing, and multi-frame segmentation.
 
 pub mod bits;
 pub mod callsign;

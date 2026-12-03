@@ -1,4 +1,6 @@
 //! Port of: `include/js8core/engine.hpp` + `src/engine/engine.cpp`
+//! Asynchronous real-time JS8 transceiver engine (`Js8Engine`) coordinating audio capture,
+//! multi-submode decode scheduling, continuous-phase GFSK transmission, and radio CAT/PTT control.
 
 pub mod clock_math;
 
@@ -71,22 +73,38 @@ impl Drop for ScopedTxAudioCallback {
 // Public Configuration, Requests, Callbacks & Dependencies
 // ---------------------------------------------------------------------------
 
+/// Runtime DSP and audio configuration passed to [`make_engine`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EngineConfig {
+    /// Expected input audio sample rate in Hz (`0` accepts any positive rate and resamples to 12 kHz).
     pub sample_rate_hz: i32,
+    /// Bitmask of enabled JS8 submodes (`1 << (SubmodeId::A as i32)`, etc.; `0` enables default submodes).
     pub submodes: i32,
+    /// Output audio sample rate in Hz for TX synthesis (typically `48_000` or `12_000`).
     pub tx_output_rate_hz: i32,
+    /// Linear output amplitude scaling factor clamped to `[0.0, 1.0]`.
     pub tx_output_gain: f32,
+    /// Enables +10 dB soft-limited (`tanh`) TX output boost when `true`.
     pub tx_output_gain_boost_enabled: bool,
+    /// Fine time/frequency symbol tracking strategy during weak-signal demodulation.
     pub symbol_tracking: SymbolTracking,
+    /// Enables tracked successive interference cancellation (SIC) across overlapping signals.
     pub tracked_sic: bool,
+    /// Time budget in milliseconds for optional multi-pass rescue stages under load (`0..=10_000`).
     pub optional_decode_budget_ms: i32,
+    /// Enables extended Costas synchronization search on weak or drifting signals.
     pub deep_sync: bool,
+    /// Enables coherent multi-symbol likelihood accumulation in the soft demapper.
     pub coherent_likelihood: bool,
+    /// Enables adaptive interference cancellation scaling across decode passes.
     pub adaptive_sic: bool,
+    /// Enables ordered-statistics decoding (`OSD-4`) rescue when belief propagation fails to converge.
     pub ldpc_rescue: bool,
+    /// Enables decision-directed symbol redemodulation after initial sync lock.
     pub aided_redemodulation: bool,
+    /// Enables adaptive passband noise whitening prior to soft-symbol extraction.
     pub adaptive_whitening: bool,
+    /// Enables quadratic phase-drift tracking across long submode frames.
     pub quadratic_phase: bool,
 }
 
@@ -112,73 +130,120 @@ impl Default for EngineConfig {
     }
 }
 
+/// Request payload for encoding and transmitting a free-text or directed JS8 message.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TxMessageRequest {
+    /// Message text to fragment into Varicode frames and transmit.
     pub text: String,
+    /// Local station callsign (e.g. `"W1AW"`).
     pub my_call: String,
+    /// Local station Maidenhead grid locator (e.g. `"FN31"`).
     pub my_grid: String,
+    /// Optional target station callsign for directed messages (leave empty for CQ/broadcast).
     pub selected_call: String,
+    /// Target JS8 submode (`0` = Normal, `1` = Fast, `2` = Turbo, `4` = Slow, `8` = Ultra).
     pub submode: i32,
+    /// Audio carrier offset within the transceiver passband, in Hz.
     pub audio_frequency_hz: f64,
+    /// Additional transmit start delay in seconds (`0.0` aligns to the next UTC submode cycle boundary).
     pub tx_delay_s: f64,
+    /// Forces station callsign/grid identification framing even on short messages.
     pub force_identify: bool,
+    /// Forces raw data framing rather than compressed/standard Varicode text framing.
     pub force_data: bool,
 }
 
+/// Request payload for transmitting a single pre-packed 12-character JS8 frame directly.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TxFrameRequest {
+    /// Exact 12-character JS8 alphabet frame string.
     pub frame: String,
+    /// 3-bit frame type flag field (`0..=7`).
     pub bits: i32,
+    /// Target JS8 submode (`0` = Normal, `1` = Fast, `2` = Turbo, `4` = Slow, `8` = Ultra).
     pub submode: i32,
+    /// Audio carrier offset within the transceiver passband, in Hz.
     pub audio_frequency_hz: f64,
+    /// Additional transmit start delay in seconds.
     pub tx_delay_s: f64,
 }
 
+/// Callback invoked when the engine emits a [`crate::events::EventVariant`] (`Decoded`, `Spectrum`, or `SyncState`).
 pub type EngineEventCallback = Box<dyn FnMut(&EventVariant) + Send>;
+/// Callback invoked when a non-fatal runtime, audio, or rig error occurs.
 pub type EngineErrorCallback = Box<dyn FnMut(&str) + Send>;
+/// Callback invoked when the engine emits a leveled diagnostic log message.
 pub type EngineLogCallback = Box<dyn FnMut(LogLevel, &str) + Send>;
 
+/// Host event, error, and diagnostic log callbacks registered with [`make_engine`].
 #[derive(Default)]
 pub struct EngineCallbacks {
+    /// Handler receiving decoded frames, spectrum snapshots, and optional sync statistics.
     pub on_event: Option<EngineEventCallback>,
+    /// Handler receiving runtime and hardware error strings.
     pub on_error: Option<EngineErrorCallback>,
+    /// Handler receiving informational and diagnostic log entries.
     pub on_log: Option<EngineLogCallback>,
 }
 
+/// Optional host platform backends injected into [`make_engine`].
 #[derive(Default)]
 pub struct EngineDependencies {
+    /// Live audio capture device backend (`None` when feeding PCM manually via [`Js8Engine::submit_capture`]).
     pub audio_in: Option<Box<dyn AudioInput>>,
+    /// Live audio playback backend for TX synthesis (`None` for RX-only operation).
     pub audio_out: Option<Box<dyn AudioOutput>>,
+    /// Radio CAT frequency/mode and PTT controller (`None` for VOX or offline operation).
     pub rig: Option<Box<dyn RigControl>>,
+    /// Optional host timer scheduler backend.
     pub scheduler: Option<Arc<dyn Scheduler>>,
+    /// Optional host key-value persistence backend.
     pub storage: Option<Arc<dyn Storage>>,
+    /// Optional structured host logger.
     pub logger: Option<Arc<dyn Logger>>,
+    /// Optional UDP datagram channel backend.
     pub udp: Option<Box<dyn UdpChannel>>,
 }
 
+/// Thread-safe handle to a running or stopped JS8 transceiver engine instance.
 pub trait Js8Engine: Send + Sync {
+    /// Starts background decoder/spectrum workers and any configured [`AudioInput`] or [`RigControl`] backends.
     fn start(&self) -> bool;
+    /// Stops audio capture, aborts active transmissions, releases rig PTT, and halts the engine session.
     fn stop(&self);
-
+    /// Submits a buffer of captured PCM audio samples into the RX ring buffer for decoding and spectrum analysis.
     fn submit_capture(&self, buffer: &AudioInputBuffer<'_>) -> bool;
-
+    /// Encodes `request` into JS8 Varicode frames and queues them for transmission at the next cycle boundary.
     fn transmit_message(&self, request: &TxMessageRequest) -> bool;
+    /// Encodes and queues a single pre-framed 12-character JS8 frame for transmission.
     fn transmit_frame(&self, request: &TxFrameRequest) -> bool;
+    /// Starts transmitting a continuous unmodulated tuning carrier at `audio_frequency_hz`.
     fn start_tune(&self, audio_frequency_hz: f64, submode: i32, tx_delay_s: f64) -> bool;
+    /// Immediately aborts any active or queued transmission and requests rig PTT release.
     fn stop_transmit(&self);
+    /// Returns `true` while a transmission or tune carrier is queued or actively modulating.
     fn is_transmitting(&self) -> bool;
+    /// Returns `true` when the TX modulator has passed its cycle start delay and is actively emitting RF tones.
     fn is_transmitting_audio(&self) -> bool;
+    /// Returns milliseconds remaining until active tone modulation begins, or `-1` when idle.
     fn tx_milliseconds_until_audio(&self) -> i32;
+    /// Overrides host TX readiness gating (`true` permits modulation once rig state is ready).
     fn set_tx_ready(&self, ready: bool);
+    /// Enables or disables +10 dB soft-limited TX output gain boost at runtime.
     fn set_tx_boost_enabled(&self, enabled: bool);
+    /// Sets the VOX wake-up lead tone duration in milliseconds prior to frame modulation.
     fn set_vox_lead_ms(&self, milliseconds: i32);
+    /// Updates the bitmask of active JS8 submodes monitored by the RX scheduler.
     fn set_submodes(&self, submodes: i32);
+    /// Enables or disables emission of [`crate::events::SyncState`] diagnostic events during decoding.
     fn set_sync_stats(&self, enabled: bool);
-
+    /// Applies a manual clock drift offset in milliseconds to align RX/TX windows with UTC submode cycles.
     fn set_time_drift_ms(&self, drift_ms: i64);
+    /// Returns the currently configured clock drift offset in milliseconds.
     fn time_drift_ms(&self) -> i64;
 }
 
+/// Constructs a new [`Js8Engine`] instance wrapped in an [`Arc`] with the given configuration, callbacks, and backends.
 pub fn make_engine(
     config: EngineConfig,
     callbacks: EngineCallbacks,

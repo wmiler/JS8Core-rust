@@ -1,4 +1,5 @@
 //! Port of: `include/js8core/clock.hpp`
+//! Monotonic clock and one-shot / periodic timer scheduling traits (`Scheduler`, `TimerHandle`).
 
 use crate::types::{SteadyDuration, SteadyTimePoint};
 

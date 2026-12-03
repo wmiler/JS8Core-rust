@@ -1,4 +1,5 @@
 //! Port of: `src/decoder/tracked_reference.hpp` + `src/decoder/tracked_reference.cpp`
+//! Reference 8-FSK waveform reconstruction for tracked successive interference cancellation (SIC).
 
 use std::f64::consts::TAU;
 

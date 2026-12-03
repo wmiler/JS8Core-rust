@@ -386,12 +386,16 @@ use crate::protocol::varicode::commands::{
 };
 use crate::protocol::varicode::{MessageFrame, MessageInfo};
 
+/// A single encoded 12-character JS8 transmission frame and its 3-bit control flag field.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BuiltFrames {
+    /// 12-character JS8 alphabet payload ready for [`crate::decoder::legacy_decoder::legacy_encode`].
     pub frames: Vec<MessageFrame>,
+    /// 3-bit frame flag bitmask (`1` = first frame, `2` = last frame, `4` = raw data).
     pub info: MessageInfo,
 }
 
+/// Fragments a free-text or directed message into a sequence of [`BuiltFrames`] packets.
 #[allow(clippy::too_many_arguments)]
 pub fn build_message_frames(
     mycall: &str,

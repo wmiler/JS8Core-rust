@@ -1,4 +1,5 @@
 //! Port of: `src/decoder/coherent_costas.hpp` + `src/decoder/coherent_costas.cpp`
+//! Coherent 3x7 Costas array correlation for weak-signal time/frequency acquisition.
 
 use std::f64::consts::TAU;
 

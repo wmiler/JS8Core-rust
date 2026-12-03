@@ -1,4 +1,5 @@
 //! Port of: `src/decoder/aided_redemodulation.hpp` + `src/decoder/aided_redemodulation.cpp`
+//! Decision-directed symbol redemodulation refining soft LLRs after initial sync lock.
 
 use std::f64::consts::TAU;
 

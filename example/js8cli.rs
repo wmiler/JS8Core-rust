@@ -132,13 +132,18 @@ OPTIONS:
   --text <MESSAGE>             Message text for --mode tx (default: \"CQ DX\")
   --submode <NAME|all>         normal, fast, turbo, slow, ultra, or all (default: normal)
   --freq <HZ>                  Audio passband frequency in Hz (default: 1500)
-  --in <PATH|->                Input 12 kHz s16le PCM file or '-' for stdin (default: -)
-  --out <PATH|->               Output 12 kHz s16le PCM file or '-' for stdout (default: js8_tx.raw)
   --audio-in                   Soundcard audio input
   --audio-out                  Soundcard audio output
+  --list-devices               List available cpal audio input/output devices and exit
   --rigctld                    rigctld interface
-  --udp                        udp address: ie 127.0.0.1:2242
-  --udp-dest                   udp 
+  --udp                        Bind JS8Call JSON-over-UDP API server ie 127.0.0.1:2242
+  --udp-dest                   Initial destination peer for unsolicited UDP spot broadcasts
+  --autoreply                  Enable automatic replies to directed SNR?, GRID?, INFO?, STATUS?, and ACK queries
+  --info <TEXT>                Station info text returned in response to directed INFO? / STATUS? queries
+  --beacon-interval <SEC>      Periodically transmit a heartbeat or CQ beacon every <SEC> seconds when idle
+  --beacon-text <TEXT>         Custom beacon payload for --beacon-interval
+  --in <PATH|->                Input 12 kHz s16le PCM file or '-' for stdin (default: -)
+  --out <PATH|->               Output 12 kHz s16le PCM file or '-' for stdout (default: js8_tx.raw)
   --align-cycle                Align simulated file playback to UTC cycle start (for offline TX files)
   --verbose                    Print engine diagnostic logs to stderr
   -h, --help                   Show this help message"

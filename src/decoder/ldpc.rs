@@ -1,4 +1,5 @@
 //! Port of: `src/decoder/ldpc.hpp` + `src/decoder/ldpc.cpp`
+//! Bit-packed `(174, 87)` LDPC encoder, sum-product belief-propagation decoder, and `OSD-4` rescue solver.
 
 use std::ops::{BitXor, BitXorAssign};
 use std::sync::OnceLock;

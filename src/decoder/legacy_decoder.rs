@@ -1,4 +1,5 @@
 //! Port of: `include/js8core/decoder.hpp` + `src/decoder/legacy_decoder.cpp`
+//! Top-level JS8 frame encoder (`legacy_encode`) and multi-pass weak-signal passband decoder (`decode_with_control`).
 
 use std::cell::RefCell;
 use std::f32::consts::PI;
@@ -2170,12 +2171,14 @@ struct SubmodeSet {
     e: Option<Box<ChannelDecoder>>,
     i: Option<Box<ChannelDecoder>>,
 }
+/// Encodes a 12-character JS8 frame string and 3-bit flag field into a 79-symbol 8-FSK tone sequence.
 pub fn legacy_decode<F>(state: &DecodeState, emit: F) -> usize
 where
     F: FnMut(EventVariant),
 {
     decode_with_control(state, emit, &DecodeControl::default())
 }
+/// Runs the multi-pass JS8 weak-signal passband decoder over `state`, emitting [`crate::events::EventVariant`] items to `on_event`.
 pub fn decode_with_control<F>(
     state: &DecodeState,
     mut emit_fn: F,

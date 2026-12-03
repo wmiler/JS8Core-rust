@@ -1,3 +1,5 @@
+//! Multi-pass JS8 weak-signal demodulator, synchronization, soft-demapper, and `(174, 87)` LDPC/OSD-4 FEC decoder.
+
 pub mod adaptive_sic;
 pub mod aided_redemodulation;
 pub mod coherent_costas;

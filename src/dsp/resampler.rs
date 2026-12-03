@@ -1,4 +1,5 @@
 //! Port of: `include/js8core/dsp/resampler.hpp` + `src/dsp/resampler.cpp`
+//! Transmit audio sample-rate converter upsampling `12_000` Hz baseband audio to soundcard output rates (e.g. `48_000` Hz).
 
 use std::collections::VecDeque;
 use std::f64::consts::PI;
@@ -101,6 +102,7 @@ enum Mode {
     Fractional,
 }
 
+/// Stateful streaming resampler converting `12_000` Hz baseband samples to the hardware output sample rate.
 #[derive(Debug, Clone, Default)]
 pub struct Resampler {
     mode: Mode,
@@ -121,18 +123,22 @@ pub struct Resampler {
 }
 
 impl Resampler {
+    /// Creates a new unconfigured [`Resampler`].
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Returns the currently configured input sample rate in Hz.
     pub fn input_rate(&self) -> i32 {
         self.input_rate
     }
 
+    /// Returns the currently configured output sample rate in Hz.
     pub fn output_rate(&self) -> i32 {
         self.output_rate
     }
 
+    /// Clears internal filter history and phase state without changing configured sample rates.
     pub fn reset(&mut self) {
         self.mode = Mode::Unconfigured;
         self.input_rate = 0;
@@ -150,6 +156,8 @@ impl Resampler {
         self.frac_next_input = 0;
     }
 
+
+    /// Configures input and output sample rates in Hz (typically `12_000` -> `48_000`).
     pub fn configure(&mut self, input_rate: i32, output_rate: i32) {
         self.reset();
         self.input_rate = input_rate;
@@ -191,6 +199,7 @@ impl Resampler {
         self.frac_filters = build_fractional_bank(input_rate, output_rate);
     }
 
+    /// Fills `output` with resampled audio by pulling `12_000` Hz samples on demand from `pull_input`.
     pub fn process<F>(&mut self, output: &mut [f32], mut next_input: F)
     where
         F: FnMut() -> f32,
@@ -320,13 +329,17 @@ pub struct FractionalRxResampler {
     filters: Vec<[f32; FRAC_TAPS]>,
     history: Vec<f32>,
 }
+
 impl FractionalRxResampler {
+    /// Creates a new unconfigured [`FractionalRxResampler`].
     pub fn new() -> Self {
         Self::default()
     }
+    /// Returns the currently configured input sample rate in Hz.
     pub fn input_rate(&self) -> i32 {
         self.input_rate
     }
+    /// Returns the currently configured output sample rate in Hz.
     pub fn output_rate(&self) -> i32 {
         self.output_rate
     }
@@ -337,6 +350,7 @@ impl FractionalRxResampler {
         self.position = 0.0;
         self.history.clear();
     }
+    /// Configures arbitrary non-integer input and output sample rates in Hz.
     pub fn configure(&mut self, input_rate: i32, output_rate: i32) {
         self.reset();
         if input_rate <= 0 || output_rate <= 0 {
@@ -347,6 +361,7 @@ impl FractionalRxResampler {
         self.step = f64::from(input_rate) / f64::from(output_rate);
         self.filters = build_fractional_bank(input_rate, output_rate);
     }
+    /// Resamples `input` samples at `input_rate` into `output` at `output_rate`.
     pub fn process(&mut self, input: &[f32], output: &mut Vec<f32>) {
         output.clear();
         if self.input_rate <= 0
@@ -385,6 +400,7 @@ impl FractionalRxResampler {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

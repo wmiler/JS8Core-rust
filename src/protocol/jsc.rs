@@ -1,4 +1,5 @@
 //! Port of: `include/js8core/protocol/jsc.hpp` + `src/protocol/jsc_data.hpp` + `jsc.cpp` + `jsc_map.cpp`
+//! JS8 dictionary-based text compression (`JSC`) for high-throughput free-text packing.
 
 use std::sync::OnceLock;
 
@@ -104,6 +105,7 @@ pub fn codeword(index: u32, separate: bool) -> Codeword {
     build_code(index, separate)
 }
 
+/// Compresses plain text into compact JS8 dictionary codewords for multi-frame transmission.
 pub fn compress(text: &str) -> Vec<CodewordPair> {
     let mut encoded = Vec::new();
     let mut word_start = 0;
@@ -147,6 +149,7 @@ pub fn compress(text: &str) -> Vec<CodewordPair> {
     encoded
 }
 
+/// Decompresses received JS8 dictionary codewords back into human-readable text.
 pub fn decompress(bits: &[bool]) -> String {
     let parsed = parse_groups(bits);
     let groups = &parsed.groups;

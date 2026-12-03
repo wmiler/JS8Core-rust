@@ -1,8 +1,12 @@
 //! Port of: `include/js8core/protocol/costas.hpp` + `src/protocol/costas.cpp`
+//! Costas synchronization arrays used for time and frequency acquisition in JS8 frames.
 
+/// Costas tone sequence variant selected by JS8 submode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CostasType {
+    /// Original JS8 Costas sequence used by Normal (`SubmodeId::A`).
     Original,
+    /// Modified JS8 Costas sequence used by Fast (`B`), Turbo (`C`), Slow (`E`), and Ultra (`I`).
     Modified,
 }
 

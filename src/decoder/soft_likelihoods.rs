@@ -1,4 +1,5 @@
 //! Port of: `soft_likelihood.hpp` + `soft_likelihood.cpp` + `soft_likelihoods.hpp` + `soft_likelihoods.cpp`
+//! Coherent and non-coherent 8-FSK soft-bit log-likelihood ratio (LLR) demapper with adaptive whitening.
 //! Gated behind `#[cfg(feature = "soft-demapper")]` (mirrors `JS8CORE_SOFT_DEMAPPER`).
 
 use std::f64::consts::{LN_2, PI};
