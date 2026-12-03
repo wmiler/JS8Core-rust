@@ -5,9 +5,11 @@ edition = "2024"
 description = "Pure-Rust JS8 weak-signal amateur radio protocol, GFSK modulator, LDPC/OSD-4 decoder, and transceiver engine"
 license = "LICENSE"
 readme = "README.md"
-keywords = ["js8", "js8call", "amateur-radio", "ham-radio", "dsp"]
+authors = ["Wyatt M <926618+wmiler@users.noreply.github.com>", "JS8Call-improved/JS8Core authors"]
+keywords = ["js8", "js8call", "amateur-radio", "ham-radio", "dsp", "amateur-radio"]
+categories = ["asynchronous", "api-bindings", "network-programming"]
 exclude = ["*.raw", "*.wav"]
-repository = "https://github.com/wmiler/JS8Core-rust"
+repository = "https://github.com/wmiler/JS8Core-rust.git"
 
 [[bin]]
 name = "js8cli"
@@ -48,3 +50,9 @@ cpal = { version = "0.15", optional = true }
 # UDP Server
 serde_json = { version = "1.0", optional = true }
 
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cargo = { level = "warn", priority = -1 }
+multiple_crate_versions = "allow"
