@@ -7,7 +7,7 @@ license = "LICENSE"
 readme = "README.md"
 authors = ["Wyatt M <926618+wmiler@users.noreply.github.com>", "JS8Call-improved/JS8Core authors"]
 keywords = ["js8", "js8call", "amateur-radio", "ham-radio", "dsp", "amateur-radio"]
-categories = ["asynchronous", "api-bindings", "network-programming"]
+categories = ["science", "asynchronous", "encoding", "muiltimedia::audio", "embedded"]
 exclude = ["*.raw", "*.wav"]
 repository = "https://github.com/wmiler/JS8Core-rust.git"
 
