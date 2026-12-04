@@ -11,10 +11,14 @@ categories = ["science", "asynchronous", "encoding", "multimedia::audio", "embed
 exclude = ["*.raw", "*.wav"]
 repository = "https://github.com/wmiler/JS8Core-rust.git"
 
+[lib]
+bench = false
+
 [[bin]]
 name = "js8cli"
 path = "example/js8cli.rs"
 required-features = ["cli-hardware"]
+bench = false
 
 [features]
 default = ["soft-demapper", "cli-hardware"]
