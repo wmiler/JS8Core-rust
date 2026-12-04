@@ -49,7 +49,7 @@ jobs:
       - name: Run tests
         run: |
           cargo test --workspace --all-features -- --skip engine_hardening
-          cargo test ---test engine_hardening -- --test-threads=1
+          cargo test --test engine_hardening -- --test-threads=1
 
   benchmark:
     name: Benchmark Crates
