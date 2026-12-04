@@ -268,7 +268,12 @@ fn bench_dsp_submodes() {
         if is_bencher_mode() {
             let slug = mode.name.to_lowercase();
             emit_bencher_line(&format!("dsp_{slug}_tx_mod"), tx_avg, tx_avg, tx_avg);
-            emit_bencher_line(&format!("dsp_{slug}_rx_clean"), clean_avg, clean_avg, clean_avg);
+            emit_bencher_line(
+                &format!("dsp_{slug}_rx_clean"),
+                clean_avg,
+                clean_avg,
+                clean_avg,
+            );
             emit_bencher_line(&format!("dsp_{slug}_rx_awgn"), awgn_avg, awgn_min, awgn_avg);
         }
     }
@@ -370,8 +375,18 @@ fn bench_js8cli_end_to_end() {
         );
 
         if is_bencher_mode() {
-            emit_bencher_line(&format!("cli_{cli_mode}_tx"), tx_elapsed, tx_elapsed, tx_elapsed);
-            emit_bencher_line(&format!("cli_{cli_mode}_rx"), rx_active, rx_active, rx_active);
+            emit_bencher_line(
+                &format!("cli_{cli_mode}_tx"),
+                tx_elapsed,
+                tx_elapsed,
+                tx_elapsed,
+            );
+            emit_bencher_line(
+                &format!("cli_{cli_mode}_rx"),
+                rx_active,
+                rx_active,
+                rx_active,
+            );
         }
     }
     println!();
