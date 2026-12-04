@@ -88,6 +88,16 @@ fn measure_stats<F: FnMut()>(iters: usize, mut f: F) -> (Duration, Duration, Dur
     (min_d, avg, max_d)
 }
 
+fn is_bencher_mode() -> bool {
+    env::args().any(|a| a == "bencher" || a == "--output-format=bencher")
+}
+
+fn emit_bencher_line(name: &str, avg: Duration, min_d: Duration, max_d: Duration) {
+    let ns = avg.as_nanos();
+    let spread = max_d.saturating_sub(min_d).as_nanos() / 2;
+    println!("test {name} ... bench: {ns} ns/iter (+/- {spread})");
+}
+
 fn bench_dsp_submodes() {
     println!();
     println!("=== js8core DSP & Decoder Benchmark ({ITERATIONS} iterations/submode) ===");
@@ -254,6 +264,13 @@ fn bench_dsp_submodes() {
             awgn_avg.as_secs_f64() * 1000.0,
             realtime_x,
         );
+
+        if is_bencher_mode() {
+            let slug = mode.name.to_lowercase();
+            emit_bencher_line(&format!("dsp_{slug}_tx_mod"), tx_avg, tx_avg, tx_avg);
+            emit_bencher_line(&format!("dsp_{slug}_rx_clean"), clean_avg, clean_avg, clean_avg);
+            emit_bencher_line(&format!("dsp_{slug}_rx_awgn"), awgn_avg, awgn_min, awgn_avg);
+        }
     }
 }
 
@@ -351,6 +368,11 @@ fn bench_js8cli_end_to_end() {
             rx_active.as_secs_f64() * 1000.0,
             rt_x,
         );
+
+        if is_bencher_mode() {
+            emit_bencher_line(&format!("cli_{cli_mode}_tx"), tx_elapsed, tx_elapsed, tx_elapsed);
+            emit_bencher_line(&format!("cli_{cli_mode}_rx"), rx_active, rx_active, rx_active);
+        }
     }
     println!();
 }

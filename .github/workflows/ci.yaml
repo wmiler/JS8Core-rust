@@ -20,8 +20,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:  
-    name: Test Workspace
+  test:
+    name: Build and Test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -71,6 +71,9 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary for CLI benchmarks
+        run: cargo build --release --bin js8cli
 
       - name: Run benchmarks
         run: cargo bench --workspace -- --output-format bencher | tee output.txt
