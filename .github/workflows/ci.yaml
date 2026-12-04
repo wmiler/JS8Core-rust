@@ -47,7 +47,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test --workspace --all-features
+        run: |
+          cargo test --workspace --all-features -- --skip engine_hardening
+          cargo test ---test engine_hardening -- --test-threads=1
 
   benchmark:
     name: Benchmark Crates
