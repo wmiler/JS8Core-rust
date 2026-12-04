@@ -261,7 +261,13 @@ fn callback_reentrancy_does_not_deadlock() {
 
     let pcm = synthesize_turbo_pcm("W1AW", "FN31", "REENTRANT OK", 1500.0);
     feed_pcm_12k(&engine, &pcm);
-    thread::sleep(Duration::from_millis(400));
+
+    // Fails on CI runner with hard 400ms lock
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && reentrant_calls.load(Ordering::SeqCst) < 1 {
+        thread::sleep(Duration::from_millis(20));
+    }
+
     engine.stop();
 
     assert!(
@@ -307,11 +313,21 @@ fn host_callback_panic_is_isolated_from_engine_workers() {
     // First transmission triggers panic inside on_event
     let pcm1 = synthesize_turbo_pcm("W1AW", "FN31", "FIRST SPOT", 1300.0);
     feed_pcm_12k(&engine, &pcm1);
-    thread::sleep(Duration::from_millis(400));
+    // Fails on CI runner with hard 400ms lock
+    let deadline1 = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline1 && seen.load(Ordering::SeqCst) < 1 {
+        thread::sleep(Duration::from_millis(20));
+    }
+
     // Engine worker pool must survive and decode a second transmission cleanly
     let pcm2 = synthesize_turbo_pcm("W1AW", "FN31", "SECOND SPOT", 1700.0);
     feed_pcm_12k(&engine, &pcm2);
-    thread::sleep(Duration::from_millis(400));
+
+    // Fails on CI runner with hard 400ms lock
+    let deadline2 = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline2 && seen.load(Ordering::SeqCst) < 2 {
+        thread::sleep(Duration::from_millis(20));
+    }
     engine.stop();
     assert!(
         seen.load(Ordering::SeqCst) >= 2,
